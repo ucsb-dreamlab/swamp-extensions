@@ -1,0 +1,24 @@
+manifestVersion: 1
+name: "@ucsb-dreamlab/ucsb-campus-api"
+version: "2026.12.09.1"
+license: MIT
+description: "Swamp behaviors for UCSB Campus APIs (Academic Calendar, Academic Curriculums, and Events)."
+repository: "https://github.com/ucsb-dreamlab/swamp-extensions"
+
+paths:
+  base: manifest
+
+behaviors:
+  - academic_calendar.ts
+  - academic_curriculums.ts
+  - events.ts
+
+additionalFiles:
+  - README.md
+  - LICENSE
+
+labels:
+  - ucsb
+  - campus-api
+  - academics
+  - events

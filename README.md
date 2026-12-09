@@ -1,0 +1,58 @@
+# UCSB DreamLab Swamp Extensions
+
+A library of [Swamp](https://github.com/swamp-club/swamp) extensions maintained
+by UCSB DreamLab (`@ucsb-dreamlab`).
+
+## Extensions
+
+| Extension | Type | Description |
+| --- | --- | --- |
+| [`@ucsb-dreamlab/ucsb-campus-api`](extensions/behaviors/ucsb-campus-api/README.md) | Behaviors | UCSB Academic Calendar, Academic Curriculums, and Campus Events APIs |
+
+## Repository Structure
+
+Each extension lives in its own self-contained subdirectory under
+`extensions/<kind>/<name>/` with `paths.base: manifest`:
+
+```text
+extensions/
+└── behaviors/
+    └── ucsb-campus-api/
+        ├── manifest.yaml
+        ├── README.md
+        ├── LICENSE
+        ├── ucsb_client.ts
+        ├── academic_calendar.ts
+        ├── academic_calendar_test.ts
+        ├── academic_curriculums.ts
+        ├── academic_curriculums_test.ts
+        ├── events.ts
+        └── events_test.ts
+```
+
+## Using Extensions in Other Projects
+
+### From the Swamp Registry
+
+```sh
+swamp extension trust add ucsb-dreamlab
+swamp extension pull @ucsb-dreamlab/ucsb-campus-api
+```
+
+### From a Local Checkout
+
+```sh
+swamp extension source add ~/src/swamp-extensions
+```
+
+## Development
+
+Run tests and format/quality checks from the repository root using Swamp's
+bundled Deno (`~/.swamp/deno/deno`):
+
+```sh
+~/.swamp/deno/deno test extensions/behaviors/ucsb-campus-api
+swamp extension fmt extensions/behaviors/ucsb-campus-api/manifest.yaml --check
+swamp extension quality extensions/behaviors/ucsb-campus-api/manifest.yaml --isolated --json
+swamp extension push extensions/behaviors/ucsb-campus-api/manifest.yaml --dry-run --json
+```

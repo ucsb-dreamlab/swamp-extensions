@@ -1,0 +1,23 @@
+manifestVersion: 1
+name: "@ucsb-dreamlab/esri-ago-admin"
+version: "2026.12.09.1"
+license: MIT
+description: "Swamp behaviors for administering an Esri ArcGIS Online organization (listing and auditing users)."
+repository: "https://github.com/ucsb-dreamlab/swamp-extensions"
+
+paths:
+  base: manifest
+
+behaviors:
+  - users.ts
+
+additionalFiles:
+  - README.md
+  - LICENSE
+
+labels:
+  - esri
+  - arcgis
+  - arcgis-online
+  - admin
+  - users

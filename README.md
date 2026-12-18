@@ -7,8 +7,10 @@ by UCSB DreamLab (`@ucsb-dreamlab`).
 
 | Extension | Type | Description |
 | --- | --- | --- |
-| [`@ucsb-dreamlab/ucsb-campus-api`](extensions/behaviors/ucsb-campus-api/README.md) | Behaviors | UCSB Academic Calendar, Academic Curriculums, and Campus Events APIs |
+| [`@ucsb-dreamlab/coder`](extensions/behaviors/coder/README.md) | Behaviors | Coder deployment administration (templates, workspaces, users, deprecation notices) |
 | [`@ucsb-dreamlab/esri-ago-admin`](extensions/behaviors/esri-ago-admin/README.md) | Behaviors | Esri ArcGIS Online organization administration (user listing and auditing) |
+| [`@ucsb-dreamlab/harvester`](extensions/behaviors/harvester/README.md) | Behaviors | Harvester / KubeVirt cluster, VM, and VirtualMachineImage management |
+| [`@ucsb-dreamlab/ucsb-campus-api`](extensions/behaviors/ucsb-campus-api/README.md) | Behaviors | UCSB Academic Calendar, Academic Curriculums, and Campus Events APIs |
 
 ## Repository Structure
 
@@ -18,6 +20,13 @@ Each extension lives in its own self-contained subdirectory under
 ```text
 extensions/
 └── behaviors/
+    ├── coder/
+    │   ├── manifest.yaml
+    │   ├── quality.yaml
+    │   ├── README.md
+    │   ├── LICENSE
+    │   ├── coder.ts
+    │   └── coder_test.ts
     ├── esri-ago-admin/
     │   ├── manifest.yaml
     │   ├── quality.yaml
@@ -26,6 +35,13 @@ extensions/
     │   ├── ago_client.ts
     │   ├── users.ts
     │   └── users_test.ts
+    ├── harvester/
+    │   ├── manifest.yaml
+    │   ├── quality.yaml
+    │   ├── README.md
+    │   ├── LICENSE
+    │   ├── cluster.ts
+    │   └── cluster_test.ts
     └── ucsb-campus-api/
         ├── manifest.yaml
         ├── README.md

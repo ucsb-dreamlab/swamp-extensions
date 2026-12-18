@@ -1,0 +1,22 @@
+manifestVersion: 1
+name: "@ucsb-dreamlab/coder"
+version: "2026.12.18.1"
+license: MIT
+description: "Swamp behavior for administering a Coder deployment via the Coder REST API and CLI (templates, schedules, users, workspaces, and deprecation notices)."
+repository: "https://github.com/ucsb-dreamlab/swamp-extensions"
+
+paths:
+  base: manifest
+
+behaviors:
+  - coder.ts
+
+additionalFiles:
+  - README.md
+  - LICENSE
+
+labels:
+  - coder
+  - templates
+  - workspaces
+  - admin

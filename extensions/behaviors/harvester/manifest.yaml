@@ -1,6 +1,6 @@
 manifestVersion: 1
 name: "@ucsb-dreamlab/harvester"
-version: "2026.12.18.1"
+version: "2026.12.28.1"
 license: MIT
 description: "Swamp behavior for managing Harvester / KubeVirt clusters, VirtualMachines, and VirtualMachineImages via the Rancher and Kubernetes APIs."
 repository: "https://github.com/ucsb-dreamlab/swamp-extensions"

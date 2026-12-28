@@ -22,7 +22,13 @@ users:
 `;
 
 function makeMockContext(
-  overrides: { kubeconfig?: string; cluster?: string; namespace?: string } = {},
+  overrides: {
+    kubeconfig?: string;
+    rancherUrl?: string;
+    apiToken?: string;
+    cluster?: string;
+    namespace?: string;
+  } = {},
 ) {
   const resources: Array<{
     specName: string;
@@ -34,7 +40,13 @@ function makeMockContext(
 
   const context = {
     globalArgs: {
-      kubeconfig: overrides.kubeconfig ?? SAMPLE_KUBECONFIG,
+      // An API key replaces the sample kubeconfig unless a test gives both.
+      kubeconfig: overrides.kubeconfig ??
+        (overrides.apiToken || overrides.rancherUrl
+          ? undefined
+          : SAMPLE_KUBECONFIG),
+      rancherUrl: overrides.rancherUrl,
+      apiToken: overrides.apiToken,
       cluster: overrides.cluster,
       namespace: overrides.namespace,
     },
@@ -123,7 +135,8 @@ Deno.test("listClusters fails clearly on invalid kubeconfig and HTTP error", asy
 
   const { context } = makeMockContext();
   await withMockFetch(
-    () => new Response("Unauthorized", { status: 401, statusText: "Unauthorized" }),
+    () =>
+      new Response("Unauthorized", { status: 401, statusText: "Unauthorized" }),
     async () => {
       await assertRejects(
         () => behavior.methods.listClusters.execute({}, context),
@@ -310,4 +323,89 @@ Deno.test("uploadImage refuses to clobber an existing image", async () => {
   } finally {
     await Deno.remove(tmpFile);
   }
+});
+
+Deno.test("API key resolves the cluster through Rancher and is sent as bearer", async () => {
+  const { context, resources } = makeMockContext({
+    rancherUrl: "https://rancher.example.test/some/path",
+    apiToken: "token-abc12:secretvalue",
+    cluster: "outerrim",
+    namespace: "dreamlab",
+  });
+  const seen: Array<{ url: string; auth: string | null }> = [];
+
+  await withMockFetch((url, init) => {
+    seen.push({
+      url,
+      auth: new Headers(init?.headers).get("authorization"),
+    });
+    if (url.endsWith("/v3/clusters")) {
+      return new Response(
+        JSON.stringify({ data: [{ id: "c-example", name: "outerrim" }] }),
+        { status: 200 },
+      );
+    }
+    return new Response(JSON.stringify({ items: [] }), { status: 200 });
+  }, async () => {
+    await behavior.methods.listVms.execute({}, context);
+    assertEquals(resources.length, 0);
+    assertEquals(seen.map((s) => s.url), [
+      "https://rancher.example.test/v3/clusters",
+      "https://rancher.example.test/k8s/clusters/c-example/apis/kubevirt.io/v1/namespaces/dreamlab/virtualmachines",
+    ]);
+    for (const s of seen) {
+      assertEquals(s.auth, "Bearer token-abc12:secretvalue");
+    }
+  });
+});
+
+Deno.test("API key lists clusters without a cluster set", async () => {
+  const { context, resources } = makeMockContext({
+    rancherUrl: "https://rancher.example.test",
+    apiToken: "token-abc12:secretvalue",
+  });
+  await withMockFetch((url) => {
+    assertEquals(url, "https://rancher.example.test/v3/clusters");
+    return new Response(
+      JSON.stringify({ data: [{ id: "c-example", name: "outerrim" }] }),
+      { status: 200 },
+    );
+  }, async () => {
+    await behavior.methods.listClusters.execute({}, context);
+    assertEquals(resources.length, 1);
+  });
+});
+
+Deno.test("credential arguments are checked before any request", async () => {
+  const cases: Array<[Parameters<typeof makeMockContext>[0], string]> = [
+    [{ apiToken: "token-abc12:secretvalue" }, "must be given together"],
+    [{ rancherUrl: "https://rancher.example.test" }, "must be given together"],
+    [
+      { rancherUrl: "https://rancher.example.test", apiToken: "token-only" },
+      "'access-key:secret-key'",
+    ],
+    [
+      {
+        kubeconfig: SAMPLE_KUBECONFIG,
+        rancherUrl: "https://rancher.example.test",
+        apiToken: "token-abc12:secretvalue",
+      },
+      "not both",
+    ],
+  ];
+  await withMockFetch(() => {
+    throw new Error("no request should be made");
+  }, async () => {
+    for (const [overrides, message] of cases) {
+      const { context } = makeMockContext({
+        ...overrides,
+        cluster: "outerrim",
+      });
+      await assertRejects(
+        () => behavior.methods.listVms.execute({}, context),
+        Error,
+        message,
+      );
+    }
+  });
 });

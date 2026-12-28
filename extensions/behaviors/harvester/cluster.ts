@@ -7,11 +7,22 @@ import { z } from "npm:zod@4.6.7";
 import { parse } from "jsr:@std/yaml@1.3.0";
 
 const GlobalArgsSchema = z.object({
-  kubeconfig: z.string().meta({ sensitive: true }).describe(
-    "Kubeconfig content (source from a vault with vault.get(...)).",
+  kubeconfig: z.string().meta({ sensitive: true }).optional().describe(
+    "Kubeconfig content (source from a vault with vault.get(...)). " +
+      "Give either kubeconfig, or rancherUrl with apiToken.",
+  ),
+  rancherUrl: z.string().url().optional().describe(
+    "Rancher base URL (e.g. 'https://rancher.example.edu'). Used with " +
+      "apiToken in place of kubeconfig.",
+  ),
+  apiToken: z.string().meta({ sensitive: true }).optional().describe(
+    "Rancher API key as 'access-key:secret-key' (the key's bearer token; " +
+      "source from a vault with vault.get(...)). Used with rancherUrl and " +
+      "cluster in place of kubeconfig.",
   ),
   cluster: z.string().optional().describe(
-    "Target Harvester cluster name or ID (e.g. 'outerrim' or 'hydra'). Defaults to the cluster in kubeconfig.",
+    "Target Harvester cluster name or ID (e.g. 'outerrim' or 'hydra'). " +
+      "Defaults to the cluster in kubeconfig; required with apiToken.",
   ),
   namespace: z.string().optional().describe(
     "Default Kubernetes namespace (e.g. 'dreamlab'). Overrides method defaults when set.",
@@ -141,13 +152,42 @@ const NetworkSchema = z.object({
   type: z.string().optional(),
 }).passthrough();
 
-// Parse a kubeconfig string and return the API server URL and bearer token.
-// If targetCluster is provided and not directly present in kubeconfig's clusters
-// list, resolve it via the Rancher management API (/v3/clusters) using the same token.
+type Credentials = Pick<GlobalArgs, "kubeconfig" | "rancherUrl" | "apiToken">;
+
+// Return the Kubernetes API server URL and bearer token for a cluster.
+// With rancherUrl and apiToken, the cluster is looked up through Rancher's
+// /v3/clusters API; without a cluster, only the Rancher origin is returned
+// (enough for listClusters). Otherwise the kubeconfig is parsed: its first
+// cluster is the default, and a targetCluster not named in it is looked up
+// through /v3/clusters on the same origin with the kubeconfig's token.
 async function resolveCluster(
-  kubeconfig: string,
+  creds: Credentials,
   targetCluster?: string,
 ): Promise<{ server: string; token: string }> {
+  if (creds.apiToken !== undefined || creds.rancherUrl !== undefined) {
+    if (creds.kubeconfig !== undefined) {
+      throw new Error(
+        "Give either kubeconfig, or rancherUrl with apiToken, not both",
+      );
+    }
+    if (!creds.apiToken || !creds.rancherUrl) {
+      throw new Error("rancherUrl and apiToken must be given together");
+    }
+    if (!/^[^:\s]+:[^:\s]+$/.test(creds.apiToken)) {
+      throw new Error(
+        "apiToken must be a Rancher API key as 'access-key:secret-key'",
+      );
+    }
+    const origin = new URL(creds.rancherUrl).origin;
+    if (!targetCluster) {
+      return { server: origin, token: creds.apiToken };
+    }
+    return await lookupRancherCluster(origin, creds.apiToken, targetCluster);
+  }
+  if (!creds.kubeconfig) {
+    throw new Error("Give either kubeconfig, or rancherUrl with apiToken");
+  }
+  const kubeconfig = creds.kubeconfig;
   let kc: KubeconfigDoc;
   try {
     kc = parse(kubeconfig) as KubeconfigDoc;
@@ -177,6 +217,16 @@ async function resolveCluster(
 
   // 2. Otherwise, query Rancher's /v3/clusters API on the same origin
   const origin = new URL(defaultCluster.server).origin;
+  return await lookupRancherCluster(origin, token, targetCluster);
+}
+
+// Find a cluster by name, display name or ID through Rancher's /v3/clusters
+// API and return its Kubernetes API proxy URL.
+async function lookupRancherCluster(
+  origin: string,
+  token: string,
+  targetCluster: string,
+): Promise<{ server: string; token: string }> {
   const res = await fetch(`${origin}/v3/clusters`, {
     headers: {
       "Authorization": `Bearer ${token}`,
@@ -218,8 +268,18 @@ async function resolveCluster(
 /** Behavior definition for Harvester / KubeVirt cluster administration. */
 export const behavior = {
   type: "@ucsb-dreamlab/harvester",
-  version: "2026.12.18.1",
+  version: "2026.12.28.1",
   globalArguments: GlobalArgsSchema,
+  upgrades: [
+    {
+      toVersion: "2026.12.28.1",
+      description:
+        "Add optional rancherUrl and apiToken (Rancher API key) as an " +
+        "alternative to kubeconfig, which becomes optional; existing " +
+        "arguments are unchanged",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+  ],
   resources: {
     "cluster": {
       description: "A Harvester cluster managed via Rancher",
@@ -282,7 +342,7 @@ export const behavior = {
         context: BehaviorContext,
       ) => {
         const { server, token } = await resolveCluster(
-          context.globalArgs.kubeconfig,
+          context.globalArgs,
         );
         const origin = new URL(server).origin;
         const res = await fetch(`${origin}/v3/clusters`, {
@@ -333,7 +393,7 @@ export const behavior = {
         context: BehaviorContext,
       ) => {
         const { server, token } = await resolveCluster(
-          context.globalArgs.kubeconfig,
+          context.globalArgs,
           args.cluster ?? context.globalArgs.cluster,
         );
         const namespace = args.namespace ?? context.globalArgs.namespace;
@@ -400,7 +460,7 @@ export const behavior = {
         context: BehaviorContext,
       ) => {
         const { server, token } = await resolveCluster(
-          context.globalArgs.kubeconfig,
+          context.globalArgs,
           args.cluster ?? context.globalArgs.cluster,
         );
         const namespace = args.namespace ?? context.globalArgs.namespace;
@@ -471,7 +531,7 @@ export const behavior = {
         context: BehaviorContext,
       ) => {
         const { server, token } = await resolveCluster(
-          context.globalArgs.kubeconfig,
+          context.globalArgs,
           args.cluster ?? context.globalArgs.cluster,
         );
         const namespace = args.namespace ?? context.globalArgs.namespace;
@@ -564,7 +624,7 @@ export const behavior = {
         context: BehaviorContext,
       ) => {
         const { server, token } = await resolveCluster(
-          context.globalArgs.kubeconfig,
+          context.globalArgs,
           args.cluster ?? context.globalArgs.cluster,
         );
         const namespace = args.namespace ?? context.globalArgs.namespace ??
@@ -719,7 +779,7 @@ export const behavior = {
           throw new Error("Pass either name or displayName.");
         }
         const { server, token } = await resolveCluster(
-          context.globalArgs.kubeconfig,
+          context.globalArgs,
           args.cluster ?? context.globalArgs.cluster,
         );
         const namespace = args.namespace ?? context.globalArgs.namespace ??
@@ -946,7 +1006,7 @@ export const behavior = {
         context: BehaviorContext,
       ) => {
         const { server, token } = await resolveCluster(
-          context.globalArgs.kubeconfig,
+          context.globalArgs,
           args.cluster ?? context.globalArgs.cluster,
         );
         const namespace = args.namespace ?? context.globalArgs.namespace ??
@@ -1219,7 +1279,7 @@ export const behavior = {
         context: BehaviorContext,
       ) => {
         const { server, token } = await resolveCluster(
-          context.globalArgs.kubeconfig,
+          context.globalArgs,
           args.cluster ?? context.globalArgs.cluster,
         );
         const namespace = args.namespace ?? context.globalArgs.namespace ??
@@ -1293,7 +1353,7 @@ export const behavior = {
         context: BehaviorContext,
       ) => {
         const { server, token } = await resolveCluster(
-          context.globalArgs.kubeconfig,
+          context.globalArgs,
           args.cluster ?? context.globalArgs.cluster,
         );
         const namespace = args.namespace ?? context.globalArgs.namespace ??
@@ -1372,7 +1432,7 @@ export const behavior = {
         context: BehaviorContext,
       ) => {
         const { server, token } = await resolveCluster(
-          context.globalArgs.kubeconfig,
+          context.globalArgs,
           args.cluster ?? context.globalArgs.cluster,
         );
         const namespace = args.namespace ?? context.globalArgs.namespace ??
@@ -1427,7 +1487,7 @@ export const behavior = {
         context: BehaviorContext,
       ) => {
         const { server, token } = await resolveCluster(
-          context.globalArgs.kubeconfig,
+          context.globalArgs,
           args.cluster ?? context.globalArgs.cluster,
         );
         const namespace = args.namespace ?? context.globalArgs.namespace ??
@@ -1477,7 +1537,7 @@ export const behavior = {
         context: BehaviorContext,
       ) => {
         const { server, token } = await resolveCluster(
-          context.globalArgs.kubeconfig,
+          context.globalArgs,
           args.cluster ?? context.globalArgs.cluster,
         );
         const url =
@@ -1558,7 +1618,7 @@ export const behavior = {
         context: BehaviorContext,
       ) => {
         const { server, token } = await resolveCluster(
-          context.globalArgs.kubeconfig,
+          context.globalArgs,
           args.cluster ?? context.globalArgs.cluster,
         );
         const namespace = args.namespace ?? context.globalArgs.namespace ??
@@ -1778,7 +1838,7 @@ export const behavior = {
         context: BehaviorContext,
       ) => {
         const { server, token } = await resolveCluster(
-          context.globalArgs.kubeconfig,
+          context.globalArgs,
           args.cluster ?? context.globalArgs.cluster,
         );
         const namespace = args.namespace ?? context.globalArgs.namespace ??
@@ -1855,7 +1915,7 @@ export const behavior = {
         context: BehaviorContext,
       ) => {
         const { server, token } = await resolveCluster(
-          context.globalArgs.kubeconfig,
+          context.globalArgs,
           args.cluster ?? context.globalArgs.cluster,
         );
         const namespace = args.namespace ?? context.globalArgs.namespace ??
@@ -1969,7 +2029,7 @@ export const behavior = {
         context: BehaviorContext,
       ) => {
         const { server, token } = await resolveCluster(
-          context.globalArgs.kubeconfig,
+          context.globalArgs,
           args.cluster ?? context.globalArgs.cluster,
         );
         const namespace = args.namespace ?? context.globalArgs.namespace ??
@@ -2140,7 +2200,7 @@ export const behavior = {
         context: BehaviorContext,
       ) => {
         const { server, token } = await resolveCluster(
-          context.globalArgs.kubeconfig,
+          context.globalArgs,
           args.cluster ?? context.globalArgs.cluster,
         );
         const namespace = args.namespace ?? context.globalArgs.namespace ??
